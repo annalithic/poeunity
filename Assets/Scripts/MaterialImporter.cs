@@ -25,7 +25,10 @@ public static class MaterialImporter {
         {"Metadata/Materials/SpecGlossSpecMask.fxgraph" ,"Shader Graphs/SpecGlossSpecMask"},
         {"Metadata/Materials/SpecGloss.fxgraph", "Shader Graphs/SpecGloss" },
         {"Metadata/Materials/AnisotropicSpecGloss.fxgraph", "Shader Graphs/SpecGloss" },
-        {"Metadata/Materials/Ground/PBRGroundBN.fxgraph", "Shader Graphs/PBRGroundBN" }
+        {"Metadata/Materials/Ground/PBRGroundBN.fxgraph", "Shader Graphs/PBRGroundBN" },
+        {"Metadata/Materials/BaseGraphs/PBRDielectric.fxgraph", "Shader Graphs/PBRDielectric" },
+        {"Metadata/Materials/BaseGraphs/PBRDielectricBN.fxgraph", "Shader Graphs/PBRDielectric" },
+        {"Metadata/Materials/BaseGraphs/PBRMetallicOpaque.fxgraph", "Shader Graphs/PBRMetallicOpaque" }
     };
 
     public static Material Import(string gamePath, string path) {
@@ -33,6 +36,8 @@ public static class MaterialImporter {
         bool invis = false;
         Mat mat = new Mat(gamePath, path);
         foreach (var graphInstance in mat.graphs) {
+            Debug.Log(graphInstance.parent);
+
             if (invisGraphs.Contains(graphInstance.parent)) {
                 invis = true;
                 break;

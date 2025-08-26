@@ -74,7 +74,7 @@ public class Importer : MonoBehaviour {
 
         if (importObject) {
             importObject = false;
-            string smdPath = EditorUtility.OpenFilePanel("Import smd", importFolder, "sm,fmt,ao,tgt,mat,tsi");
+            string smdPath = EditorUtility.OpenFilePanel("Import smd", importFolder, "sm,fmt,ao,tgt,mat,tsi,tdt");
             if (smdPath != "") {
                 string smdPath2 = smdPath.Substring(gameFolder.Length + 1);
                 Transform t = ImportObject(gameFolder, smdPath2, true);
@@ -146,11 +146,11 @@ public class Importer : MonoBehaviour {
 
 
 
-    Transform ImportObject(string gamePath, string path, bool root = false) {
+    Transform ImportObject(string gamePath, string path, bool root = false, string animation = "_LINE") {
         Debug.Log("IMPORTING OBJECT " + path);
         string extension = Path.GetExtension(path);
         if (extension == ".ao") {
-            return ImportAnimatedObject(gamePath, path, "_LINE");
+            return ImportAnimatedObject(gamePath, path, animation);
         } else if (extension == ".fmt") {
             return ImportFixedMesh(gamePath, path);
         } else if (extension == ".sm") {
@@ -161,10 +161,19 @@ public class Importer : MonoBehaviour {
             return CreateMaterialCube(gamePath, path);
         } else if (extension == ".tsi") {
             ImportTileset(gamePath, path);
+        } else if (extension == ".tdt") { 
+            ImportTileData(gamePath, path);
         } else {
             Debug.LogError("MESH EXTENSION NOT SUPPORTED FOR " + path);
         }
         return null;
+    }
+
+    void ImportTileData(string gamePath, string tdtPath) {
+        Tdt tdt = new Tdt(Path.Combine(gamePath, tdtPath));
+        HashSet<string> tiles = new HashSet<string>();
+        tdt.ReadTileGeometry(gamePath, tiles);
+        ImportTiles(gamePath, tiles);
     }
 
     void ImportTileset(string gamePath, string tsiPath) {
@@ -286,11 +295,11 @@ public class Importer : MonoBehaviour {
             renderer.sharedMaterial = Resources.Load<Material>("Default");
         }
         else {
-            //newObj.AddComponent<AssetCounterComponent>().SetMaterials(this, materialIndices);
             renderer.sharedMaterials = materialIndices;
         }
 
         {
+            Debug.Log(astPath);
             Ast ast = new Ast(Path.Combine(gameFolder, astPath));
             var boneDict = ImportBones(newObj, ast);
 
@@ -301,8 +310,7 @@ public class Importer : MonoBehaviour {
             if (r_weapon != null) {
                 if (boneDict.ContainsKey("R_Weapon")) {
                     r_weapon.SetParent(boneDict["R_Weapon"], false);
-                }
-                else {
+                } else {
                     Debug.LogError("MESH DOES NOT HAVE RIGHT HAND BONE");
                 }
             }
@@ -310,8 +318,7 @@ public class Importer : MonoBehaviour {
             if (l_weapon != null) {
                 if (boneDict.ContainsKey("L_Weapon")) {
                     l_weapon.SetParent(boneDict["L_Weapon"], false);
-                }
-                else {
+                } else {
                     Debug.LogError("MESH DOES NOT HAVE LEFT HAND BONE");
                 }
             }
@@ -335,10 +342,9 @@ public class Importer : MonoBehaviour {
     void SetAnimations(GameObject obj, Ast ast, string animation = null, float bboxSizeX = 0) {
         int animationIndex = 0;
         if (animation == "_LINE") {
-            obj.name = ast.animations[0].name;
             for (int i = 1; i < ast.animations.Length; i++) {
                 GameObject animationObj = Instantiate(obj);
-                animationObj.name = ast.animations[i].name;
+                animationObj.name = obj.name + '|' + ast.animations[i].name;
                 animationObj.transform.position = Vector3.right * ((bboxSizeX + 50) * i);
                 animationObj.transform.Rotate(90, 0, 0);
                 animationObj.AddComponent<AnimationComponent>().SetData(ast.animations[i]);
@@ -346,8 +352,8 @@ public class Importer : MonoBehaviour {
                 animationObj.GetComponent<AnimationComponent>().SetAttachmentData();
 
             }
-        }
-        else if (animation != null) {
+            obj.name = obj.name + '|' + ast.animations[0].name;
+        } else if (animation != null) {
             for (int i = 0; i < ast.animations.Length; i++)
                 if (ast.animations[i].name == animation) {
                     animationIndex = i; break;
@@ -686,12 +692,11 @@ public class Importer : MonoBehaviour {
 
     void ImportBone(Transform[] bones, Ast ast, int boneIndex, Transform parent = null, Dictionary<string, Transform> boneDict = null) {
         Transform bone = new GameObject(ast.bones[boneIndex].name).transform;
-        bone.gameObject.AddComponent<BoneComponent>().index = boneIndex;
+        bone.gameObject.AddComponent<BoneComponent>().i = boneIndex;
 
         if (parent != null) bone.SetParent(parent);
 
-        bone.localPosition = TranslationFromMatrix(ast.bones[boneIndex].transform);
-        bone.localRotation = RotationFromMatrix(ast.bones[boneIndex].transform);
+        bone.SetLocalPositionAndRotation(TranslationFromMatrix(ast.bones[boneIndex].transform), RotationFromMatrix(ast.bones[boneIndex].transform));
         if (ast.bones[boneIndex].sibling != 255) ImportBone(bones, ast, ast.bones[boneIndex].sibling, parent, boneDict);
         if (ast.bones[boneIndex].child != 255) ImportBone(bones, ast, ast.bones[boneIndex].child, bone, boneDict);
 
