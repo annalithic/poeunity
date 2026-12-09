@@ -28,15 +28,26 @@ public static class MaterialImporter {
         {"Metadata/Materials/Ground/PBRGroundBN.fxgraph", "Shader Graphs/PBRGroundBN" },
         {"Metadata/Materials/BaseGraphs/PBRDielectric.fxgraph", "Shader Graphs/PBRDielectric" },
         {"Metadata/Materials/BaseGraphs/PBRDielectricBN.fxgraph", "Shader Graphs/PBRDielectric" },
-        {"Metadata/Materials/BaseGraphs/PBRMetallicOpaque.fxgraph", "Shader Graphs/PBRMetallicOpaque" }
+        {"Metadata/Materials/BaseGraphs/PBRMetallicOpaque.fxgraph", "Shader Graphs/PBRMetallicOpaque" },
+        {"Metadata/Materials/BaseGraphs/PBRMetallicOpaqueBN.fxgraph", "Shader Graphs/PBRMetallicOpaque" },
+        {"Metadata/Materials/BaseGraphs/PBRMetallicOpacity.fxgraph", "Shader Graphs/PBRMetallicOpacity" },
+        {"Metadata/Materials/BaseGraphs/PBRMetallicOpacityBN.fxgraph", "Shader Graphs/PBRMetallicOpacity" },
+        {"Metadata/Materials/VertexColourToAlbedo.fxgraph", "Shader Graphs/VertexColour" },
+        {"Metadata/Effects/Graphs/General/BasicColour.fxgraph", "Shader Graphs/BasicColour" },
+        
     };
 
-    public static Material Import(string gamePath, string path) {
+    public static Material Import(string path) {
         string tex = null;
         bool invis = false;
-        Mat mat = new Mat(gamePath, path);
+        string fullPath = GameDirectory.GetPath(path);
+        if(fullPath == null) {
+            Debug.LogError("CANNOT FIND MATERIAL " + path);
+            return Resources.Load<Material>("Default");
+        }
+        Mat mat = new Mat(fullPath);
         foreach (var graphInstance in mat.graphs) {
-            Debug.Log(graphInstance.parent);
+            //Debug.Log(graphInstance.parent);
 
             if (invisGraphs.Contains(graphInstance.parent)) {
                 invis = true;
@@ -46,10 +57,15 @@ public static class MaterialImporter {
                 foreach(string paramName in graphInstance.parameters.Keys) {
                     Mat.Parameter parameter = graphInstance.parameters[paramName];
                     if(parameter.path != null) {
+                        string texPath = GameDirectory.GetPath(parameter.path);
+                        if(File.Exists(texPath)) {
+                            Texture2D paramTex = DdsTextureLoader.LoadTexture(texPath, !parameter.srgb);
+                            paramTex.name = parameter.path;
+                            graphMaterial.SetTexture("_" + paramName, paramTex);
+                        } else {
+                            Debug.LogError("MISSING TEXTURE " + path);
+                        }
                         //Debug.LogWarning("IMPORTING TEXTURE " + parameter.path);
-                        Texture2D paramTex = DdsTextureLoader.LoadTexture(Path.Combine(gamePath, parameter.path), !parameter.srgb);
-                        paramTex.name = parameter.path;
-                        graphMaterial.SetTexture("_" + paramName, paramTex);
                     } else if (parameter.hasValue) {
                         graphMaterial.SetFloat("_" + paramName, parameter.value);
                     }
@@ -67,10 +83,13 @@ public static class MaterialImporter {
             unityMat = Material.Instantiate(Resources.Load<Material>("MatBase"));
             
             if (tex != null) {
-                //Debug.LogWarning("READING DDS " + Path.Combine(gamePath, tex));
-                Texture2D unityTex = DdsTextureLoader.LoadTexture(Path.Combine(gamePath, tex));
-                unityTex.name = tex;
-                unityMat.mainTexture = unityTex;
+                string texPath = GameDirectory.GetPath(tex);
+                //if (File.Exists(texPath)) {
+                    //Debug.LogWarning("READING DDS " + Path.Combine(gamePath, tex));
+                    Texture2D unityTex = DdsTextureLoader.LoadTexture(texPath);
+                    unityTex.name = tex;
+                    unityMat.mainTexture = unityTex;
+                //}
             } else {
                 Debug.Log(path + "MISSING BASE TEXTURE");
             }

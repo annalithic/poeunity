@@ -10,9 +10,8 @@ using System.Linq;
 public class Importer : MonoBehaviour {
     public string gameFolder = @"E:\Extracted\PathOfExile\3.21.Crucible";
 
-    [Header("Debug")]
     public string importFolder = @"E:\Extracted\PathOfExile\3.21.Crucible";
-    public bool importObject;
+    public bool importFile;
     public bool importDirectory;
     public bool importDirectoryMaterials;
     public bool importSmdAst;
@@ -39,6 +38,7 @@ public class Importer : MonoBehaviour {
     Dictionary<int, string> monsterNames;
 
     [Header("Monster")]
+    public bool rebuildDatabase;
     public int importMonsterIdx;
     public string importMonsterId;
     public string importMonsterName;
@@ -46,6 +46,49 @@ public class Importer : MonoBehaviour {
     public bool incrementMonsterIdx;
     public string importMonsterAction;
     public bool importMonster;
+
+    void UpdateDatStuff() {
+        if (rebuildDatabase) {
+            rebuildDatabase = false;
+            GameDirectory.SetGame(gameFolder);
+            GameDirectory.BuildData();
+        }
+        if (GameDirectory.data == null) return;
+        PoeFormats.Rows.MonsterVariety[] monsters = GameDirectory.data.GetAll<PoeFormats.Rows.MonsterVariety>();
+        if (importMonsterIdx >= monsters.Length) importMonsterIdx = monsters.Length - 1;
+        var monster = monsters[importMonsterIdx];
+        importMonsterId = monster.id;
+        importMonsterName = monster.name;
+
+        if(importMonster) {
+            importMonster = false;
+
+            Act act = new Act(GameDirectory.GetPath(monster.ACTFiles[0]));
+            if (act.animations.ContainsKey("Idle")) Debug.Log(act.animations["Idle"]);
+
+            Transform r_weapon = monster.weapon1_ItemVisualIdentity == null ? null : ImportObject(monster.weapon1_ItemVisualIdentity[0].AOFile2);
+            Transform l_weapon = monster.weapon2_ItemVisualIdentity == null ? null : ImportObject(monster.weapon2_ItemVisualIdentity[0].AOFile2);
+            Transform t = ImportAnimatedObject(GameDirectory.GetPath(monster.AOFiles[0]), false, r_weapon, l_weapon);
+            t.Rotate(90, 0, 0);
+
+            //using (TextReader reader = new StreamReader(File.OpenRead(@"E:\Projects\PoeUnity\monsterart.txt"))) {
+            //    for (int i = 0; i < idx - 1; i++) {
+            //        reader.ReadLine();
+            //    }
+            //    string[] words = reader.ReadLine().Split('@');
+            //    Debug.Log("ACT: " + words[3]);
+            //    Act act = new Act(Path.Combine(gameFolder, words[3]));
+            //    if (act.animations.ContainsKey(importMonsterAction)) {
+            //        Transform r_weapon = words[6] == "" ? null : ImportObject(gameFolder, words[6]);
+            //        Transform l_weapon = words[5] == "" ? null : ImportObject(gameFolder, words[5]);
+            //        Transform t = ImportAnimatedObject(gameFolder, words[4].Replace(".aoc", ".ao"), false, r_weapon, l_weapon);
+            //        t.Rotate(90, 0, 0);
+            //    } else {
+            //        Debug.LogError(words[3] + " MISSING ANIMATION " + importMonsterAction);
+            //    }
+            //}
+        }
+    }
 
     // Update is called once per frame
     void Update() {
@@ -57,29 +100,20 @@ public class Importer : MonoBehaviour {
             importMonsterIdx--;
         }
 
-        if(monsterIds == null) {
-            monsterNames = new Dictionary<int, string>();
-            monsterIds = new Dictionary<int, string>();
-            foreach(string line in File.ReadAllLines(@"E:\Projects\PoeUnity\monsterart.txt")) {
-                string[] split = line.Split('@');
-                if (split.Length < 4) continue;
-                monsterNames[int.Parse(split[0])] = split[2];
-                monsterIds[int.Parse(split[0])] = split[1].Substring(18);
-            }
-        }
-        if (monsterNames.ContainsKey(importMonsterIdx)) {
-            importMonsterName = monsterNames[importMonsterIdx];
-            importMonsterId = monsterIds[importMonsterIdx];
-        } else importMonsterName = "-";
-
-        if (importObject) {
-            importObject = false;
-            string smdPath = EditorUtility.OpenFilePanel("Import smd", importFolder, "sm,fmt,ao,tgt,mat,tsi,tdt");
-            if (smdPath != "") {
-                string smdPath2 = smdPath.Substring(gameFolder.Length + 1);
-                Transform t = ImportObject(gameFolder, smdPath2, true);
-                if (t != null) t.Rotate(90, 0, 0);
-                importFolder = Path.GetDirectoryName(smdPath);
+        if (importFile) {
+            importFile = false;
+            GameDirectory.SetGame(gameFolder);
+            Debug.Log(GameDirectory.game);
+            string filePath = EditorUtility.OpenFilePanel("Import File", importFolder, "sm,fmt,ao,tgt,mat,tsi,tdt");
+            if (filePath != "") {
+                Debug.Log(filePath);
+                var splitPath = GameDirectory.GetRelativePath(filePath);
+                Transform t = ImportObject(splitPath.filePath, true);
+                if (t != null) {
+                    t.Rotate(90, 0, 0);
+                    AnimationLineup(gameFolder, t);
+                }
+                importFolder = Path.GetDirectoryName(filePath);
             }
         } else if (importDirectory) {
             importDirectory = false;
@@ -90,7 +124,7 @@ public class Importer : MonoBehaviour {
                 float xPos = 0;
                 foreach (string fmt in Directory.EnumerateFiles(dirpath, "*.fmt", SearchOption.AllDirectories)) {
                     string filePath = fmt.Substring(gameFolder.Length + 1);
-                    Transform t = ImportFixedMesh(gameFolder, filePath, true);
+                    Transform t = ImportFixedMesh(filePath, true);
                     float xMin = t.position.x;
                     float xMax = t.position.y;
                     t.localPosition = Vector3.right * (xPos - xMin);
@@ -99,7 +133,16 @@ public class Importer : MonoBehaviour {
                 }
                 foreach (string fmt in Directory.EnumerateFiles(dirpath, "*.sm", SearchOption.AllDirectories)) {
                     string filePath = fmt.Substring(gameFolder.Length + 1);
-                    Transform t = ImportSkinnedMeshStatic(gameFolder, filePath, true);
+                    Transform t = ImportSkinnedMeshStatic(filePath, true);
+                    float xMin = t.position.x;
+                    float xMax = t.position.y;
+                    t.localPosition = Vector3.right * (xPos - xMin);
+                    xPos = xPos - xMin + xMax + 5;
+                    t.Rotate(90, 0, 0);
+                }
+                foreach (string ao in Directory.EnumerateFiles(dirpath, "*.ao", SearchOption.AllDirectories)) {
+                    string filePath = ao.Substring(gameFolder.Length + 1);
+                    Transform t = ImportAnimatedObject(filePath, true);
                     float xMin = t.position.x;
                     float xMax = t.position.y;
                     t.localPosition = Vector3.right * (xPos - xMin);
@@ -115,15 +158,15 @@ public class Importer : MonoBehaviour {
                 int i = 0;
                 foreach (string mat in Directory.EnumerateFiles(dirpath, "*.mat", SearchOption.AllDirectories)) {
                     string filePath = mat.Substring(gameFolder.Length + 1);
-                    Transform t = CreateMaterialCube(gameFolder, filePath);
+                    Transform t = CreateMaterialCube(filePath);
                     t.localPosition = Vector3.right * (256 * i);
                     i++;
                 }
                 importFolder = dirpath;
             }
-        } else if (importMonster) {
-            importMonster = false;
-            RenderMonsterIdle(importMonsterIdx);
+        //} else if (importMonster) {
+         //   importMonster = false;
+         //   RenderMonsterIdle(importMonsterIdx);
         } else if (importSmdAst) {
             importSmdAst = false;
             string smPath = EditorUtility.OpenFilePanel("Import smd", @"F:\Extracted\PathOfExile\3.22.Ancestor\monsters\genericbiped\bipedmedium\modelvariants", "sm");
@@ -142,27 +185,29 @@ public class Importer : MonoBehaviour {
             }
         }
 
+        UpdateDatStuff();
+
     }
 
 
 
-    Transform ImportObject(string gamePath, string path, bool root = false, string animation = "_LINE") {
-        Debug.Log("IMPORTING OBJECT " + path);
+    Transform ImportObject(string path, bool root = false) {
+        Debug.Log($"IMPORTING OBJECT {path}");
         string extension = Path.GetExtension(path);
         if (extension == ".ao") {
-            return ImportAnimatedObject(gamePath, path, animation);
+            return ImportAnimatedObject(path, root);
         } else if (extension == ".fmt") {
-            return ImportFixedMesh(gamePath, path);
+            return ImportFixedMesh(path);
         } else if (extension == ".sm") {
-            return ImportSkinnedMeshStatic(gamePath, path);
+            return ImportSkinnedMeshStatic(path);
         } else if (extension == ".tgt") {
-            return ImportTile(gamePath, path);
+            //return ImportTile(path);
         } else if (extension == ".mat") {
-            return CreateMaterialCube(gamePath, path);
+            return CreateMaterialCube(path);
         } else if (extension == ".tsi") {
-            ImportTileset(gamePath, path);
+            //ImportTileset(path);
         } else if (extension == ".tdt") { 
-            ImportTileData(gamePath, path);
+            //ImportTileData(path);
         } else {
             Debug.LogError("MESH EXTENSION NOT SUPPORTED FOR " + path);
         }
@@ -191,16 +236,19 @@ public class Importer : MonoBehaviour {
         ImportTiles(gamePath, tileGeometries, false, materialOverrides);
     }
 
-    Transform ImportAnimatedObject(string gamePath, string path, string animation = null, Transform r_weapon = null, Transform l_weapon = null) {
-        PoeTextFile ao = new PoeTextFile(gamePath, path);
-        PoeTextFile aoc = new PoeTextFile(gamePath, path + "c");
+    Transform ImportAnimatedObject(string path, bool shiftX = false, Transform r_weapon = null, Transform l_weapon = null) {
+        PoeTextFile ao = new PoeTextFile(path);
+
 
         string skinPath = null;
         Dictionary<string, string> materialOverrides = new Dictionary<string, string>();
         HashSet<string> hiddenSegments = new HashSet<string>();
 
-        PoeTextFile.Block skin = aoc.GetBlock("SkinMesh");
+
+
+        PoeTextFile.Block skin = ao.GetClientBlock("SkinMesh");
         for (int i = 0; i < skin.keys.Count; i++) {
+
             string key = skin.keys[i];
             string value = skin.values[i];
             switch (key) {
@@ -221,38 +269,41 @@ public class Importer : MonoBehaviour {
                     break;
                 default:
                     string[] shapes = key.Split('|');
-                    if (value.EndsWith(":0")) value = value.Substring(0, value.Length - 2);
+                    int suffix = Math.Max(value.IndexOf(":0"), value.IndexOf(":1"));
+                    if (suffix != -1) value = value.Substring(0, suffix);
                     foreach (string shape in shapes) {
                         Debug.Log($"AOC HAS MATERIAL OVERRIDE {shape} : {value}");
                         materialOverrides[shape] = value;
                     }
                     break;
             }
-        }
+        }   
 
-        string astPath = aoc.Get("ClientAnimationController", "skeleton");
+
+        string astPath = ao.GetClient("ClientAnimationController", "skeleton");
         //string smPath = aoc.GetFirst("SkinMesh", "skin");
 
         if (skinPath == null) {
             //TODO is there stuff in the aoc that can alter fixed meshes?
-            string fixedMesh = aoc.Get("FixedMesh", "fixed_mesh");
+            string fixedMesh = ao.GetClient("FixedMesh", "fixed_mesh");
             if (fixedMesh != null) {
-                Debug.Log($"IMPORTING FMT {skinPath}");
-                return ImportFixedMesh(gamePath, fixedMesh);
+                Debug.Log($"IMPORTING FMT {GameDirectory.GetPath(fixedMesh)}");
+                return ImportFixedMesh(fixedMesh, shiftX);
             } else {
+                Debug.Log("NO SKIN MESH");
                 return null;
             }
         }
         if (astPath == null) {
-            return ImportSkinnedMeshStatic(gamePath, skinPath);
+            return ImportSkinnedMeshStatic(skinPath);
         }
 
         Debug.Log($"IMPORTING SM ({skinPath})");
-        Sm sm = new Sm(gamePath, skinPath);
+        Sm sm = new Sm(GameDirectory.GetPath(skinPath));
 
         Debug.Log($"IMPORTING SMD {sm.smd}");
-        Smd smd = new Smd(gameFolder, sm.smd);
-        Mesh mesh = ImportMesh(smd.model.meshes[0], Path.GetFileName(skinPath), true);
+        Smd smd = new Smd(GameDirectory.GetPath(sm.smd));
+        Mesh mesh = ImportMesh(smd.model.meshes[0], skinPath, true);
 
 
         string[] materialNames = new string[smd.model.shapeCount];
@@ -282,11 +333,11 @@ public class Importer : MonoBehaviour {
 
         Material[] materialIndices = new Material[materialNames.Length];
         for (int i = 0; i < materialIndices.Length; i++) {
-            materialIndices[i] = ImportMaterial(gameFolder, materialNames[i]);
+            materialIndices[i] = ImportMaterial(materialNames[i]);
         }
 
 
-        GameObject newObj = new GameObject(Path.GetFileName(path));
+        GameObject newObj = new GameObject(path);
         SkinnedMeshRenderer renderer = newObj.AddComponent<SkinnedMeshRenderer>();
         renderer.sharedMesh = mesh;
         //renderer.updateWhenOffscreen = true;
@@ -300,10 +351,13 @@ public class Importer : MonoBehaviour {
 
         {
             Debug.Log(astPath);
-            Ast ast = new Ast(Path.Combine(gameFolder, astPath));
+            Ast ast = new Ast(GameDirectory.GetPath(astPath));
             var boneDict = ImportBones(newObj, ast);
 
-            foreach (var tuple in aoc.AocGetSockets()) {
+            var animComponent = newObj.AddComponent<AnimationComponent>();
+            animComponent.astPath = astPath;
+
+            foreach (var tuple in ao.AocGetSockets()) {
                 boneDict[tuple.Item1] = boneDict[tuple.Item2];
             }
 
@@ -322,21 +376,59 @@ public class Importer : MonoBehaviour {
                     Debug.LogError("MESH DOES NOT HAVE LEFT HAND BONE");
                 }
             }
-
             foreach (string attachText in ao.GetList("AttachedAnimatedObject", "attached_object")) {
                 string[] attachWords = attachText.Split(' ');
                 Debug.LogWarning($"{path} ATTACHMENT {attachWords[0]} {attachWords[1]}");
-                Transform attachment = ImportObject(gameFolder, attachWords[1]);
+                Transform attachment = ImportObject(attachWords[1]);
                 if (attachment == null) continue;
                 if (attachWords[0] == "<root>") attachment.SetParent(renderer.rootBone, false);
                 else if (boneDict.ContainsKey(attachWords[0])) attachment.SetParent(boneDict[attachWords[0]], false);
                 else Debug.LogError("MONSTER MISSING BONE " + attachWords[0] + " FOR ATTACHMENT " + attachWords[1]);
             }
-
-            SetAnimations(newObj, ast, animation, smd.bbox.SizeX);
+            if (shiftX) newObj.transform.position = Vector3.right * smd.bbox.SizeX;
+            //SetAnimations(newObj, ast, animation, smd.bbox.SizeX);
         }
 
         return newObj.transform;
+    }
+
+    void AnimationLineup(string gameFolder, Transform t) {
+        var animationComponent = t.GetComponent<AnimationComponent>();
+        if(animationComponent == null) return;
+        var attachAnimationComponents = t.GetComponentsInChildren<AnimationComponent>();
+        Dictionary<string, Ast> asts = new Dictionary<string, Ast>();
+
+        Ast ast = new Ast(GameDirectory.GetPath(animationComponent.astPath));
+        float xShift = t.position.x;
+        t.position = Vector3.zero;
+        string baseName = t.name;
+        GameObject animationObj = t.gameObject;
+        for (int i = 0; i < ast.animations.Length; i++) {
+            animationObj.name = baseName + '|' + ast.animations[i].name;
+            animationObj.transform.position = Vector3.right * xShift * i;
+            animationObj.GetComponent<AnimationComponent>().SetData(ast.animations[i]);
+
+            //TODO kinda messy, nbd
+            attachAnimationComponents = animationObj.GetComponentsInChildren<AnimationComponent>();
+            for(int a = 1; a < attachAnimationComponents.Length; a++) {
+                var attachAnimComponent = attachAnimationComponents[a];
+                int attachAnimIndex = 0;
+                if (!asts.ContainsKey(attachAnimComponent.astPath)) asts[attachAnimComponent.astPath] = new Ast(GameDirectory.GetPath(attachAnimComponent.astPath));
+                var attachAst = asts[attachAnimComponent.astPath];
+                for(int attachAnim = 0; attachAnim < attachAst.animations.Length; attachAnim++) {
+                    if (attachAst.animations[attachAnim].name == ast.animations[i].name) {
+                        attachAnimIndex = attachAnim; break;
+                    }
+                }
+                attachAnimationComponents[a].SetData(attachAst.animations[attachAnimIndex]);
+            }
+            
+
+            if(i < ast.animations.Length - 1) {
+                animationObj = Instantiate(t.gameObject);
+            }
+        }
+        //DestroyImmediate(t.gameObject);
     }
 
     void SetAnimations(GameObject obj, Ast ast, string animation = null, float bboxSizeX = 0) {
@@ -399,7 +491,7 @@ public class Importer : MonoBehaviour {
         List<Material> materialIndices = new List<Material>();
 
         for (int i = 0; i < materials.Length; i++) {
-            Material unityMat = ImportMaterial(gameFolder, sm.materials[i]);
+            Material unityMat = ImportMaterial(sm.materials[i]);
             for (int j = 0; j < sm.materialCounts[i]; j++) {
                 materialIndices.Add(unityMat);
             }
@@ -413,7 +505,7 @@ public class Importer : MonoBehaviour {
         Ast ast = new Ast(Path.Combine(gameFolder, astPath));
         ImportBones(obj, ast);
         SetAnimations(obj, ast, "_LINE", smd.bbox.SizeX);
-
+        obj.transform.Rotate(90, 0, 0);
         return obj.transform;
     }
 
@@ -426,9 +518,9 @@ public class Importer : MonoBehaviour {
             Debug.Log("ACT: " + words[3]);
             Act act = new Act(Path.Combine(gameFolder, words[3]));
             if (act.animations.ContainsKey(importMonsterAction)) {
-                Transform r_weapon = words[6] == "" ? null : ImportObject(gameFolder, words[6]);
-                Transform l_weapon = words[5] == "" ? null : ImportObject(gameFolder, words[5]);
-                Transform t = ImportAnimatedObject(gameFolder, words[4].Replace(".aoc", ".ao"), act.animations[importMonsterAction], r_weapon, l_weapon);
+                Transform r_weapon = words[6] == "" ? null : ImportObject(words[6]);
+                Transform l_weapon = words[5] == "" ? null : ImportObject(words[5]);
+                Transform t = ImportAnimatedObject(words[4].Replace(".aoc", ".ao"), false, r_weapon, l_weapon);
                 t.Rotate(90, 0, 0);
             }
             else {
@@ -459,6 +551,13 @@ public class Importer : MonoBehaviour {
 
 
     Transform ImportTile(string gamePath, string path, float xPos = 0, Dictionary<string, string> materialOverrides = null) {
+
+
+        if (!File.Exists(Path.Combine(gamePath, path))) {
+            Debug.LogError(path + " MISSING FILE");
+            return new GameObject(path).transform;
+        }
+
         Tgt tgt = new Tgt(gamePath, path);
         //Debug.Log($"SIZE {tgt.sizeX}x{tgt.sizeY}");
         string meshName = Path.GetFileNameWithoutExtension(path);
@@ -487,7 +586,7 @@ public class Importer : MonoBehaviour {
                             string submeshMat = submeshMaterials[i];
                             if(!combines.ContainsKey(submeshMat)) {
                                 combines[submeshMat] = new List<CombineInstance>();
-                                materials[submeshMat] = (ImportMaterial(gamePath, submeshMat));
+                                materials[submeshMat] = (ImportMaterial(submeshMat));
                             }
                             combines[submeshMat].Add(new CombineInstance() { mesh = mesh, transform = Matrix4x4.Translate(new Vector3(x * 250, y * -250, 0)), subMeshIndex = i });
                         }
@@ -578,30 +677,30 @@ public class Importer : MonoBehaviour {
     }
 
 
-    Material ImportMaterial(string gamePath, string path) {
+    Material ImportMaterial(string path) {
         if(path == "") {
             return Resources.Load<Material>("Invisible");
         }
         if (materials.ContainsKey(path)) return materials[path];
-        Material mat = MaterialImporter.Import(gamePath, path);
+        Material mat = MaterialImporter.Import(path);
         materials[path] = mat;
         materialRefCounts[mat] = 0;
         materialList.Add(mat);
         return mat;
     }
 
-    Transform CreateMaterialCube(string gamePath, string path) {
+    Transform CreateMaterialCube(string path) {
         GameObject unityObj = Instantiate<GameObject>(Resources.Load<GameObject>("Cube"));
         unityObj.name = path;
-        Material mat = ImportMaterial(gamePath, path);
+        Material mat = ImportMaterial(path);
         unityObj.GetComponent<MeshRenderer>().sharedMaterial = mat;
         //unityObj.AddComponent<AssetCounterComponent>().SetMaterials(this, new Material[] { mat });
         return unityObj.transform;
     }
 
-    Transform ImportFixedMesh(string gamePath, string path, bool shiftX = false) {
+    Transform ImportFixedMesh(string path, bool shiftX = false) {
         GameObject unityObj = new GameObject(Path.GetFileName(path));
-        Fmt fmt = new Fmt(gamePath, path);
+        Fmt fmt = new Fmt(GameDirectory.GetPath(path));
         if (fmt.meshes.Length == 0 || fmt.meshes[0].vertCount == 0) return new GameObject().transform;
 
         List<Material> sharedMaterials = new List<Material>();
@@ -618,7 +717,7 @@ public class Importer : MonoBehaviour {
                 if (oldMaterial != "") {
                     combinedShapeSizes.Add(combinedShapeCount);
                     if (!materials.ContainsKey(oldMaterial)) {
-                        materials[oldMaterial] = ImportMaterial(gamePath, oldMaterial);
+                        materials[oldMaterial] = ImportMaterial(oldMaterial);
                     }
                     sharedMaterials.Add(materials[oldMaterial]);
                 }
@@ -631,7 +730,7 @@ public class Importer : MonoBehaviour {
         }
         combinedShapeSizes.Add(combinedShapeCount);
         if (!materials.ContainsKey(oldMaterial)) {
-            materials[oldMaterial] = ImportMaterial(gamePath, oldMaterial);
+            materials[oldMaterial] = ImportMaterial(oldMaterial);
         }
         sharedMaterials.Add(materials[oldMaterial]);
 
@@ -647,14 +746,17 @@ public class Importer : MonoBehaviour {
         return unityObj.transform;
     }
 
-    Transform ImportSkinnedMeshStatic(string gamePath, string path, bool shiftX = false) {
+    Transform ImportSkinnedMeshStatic(string path, bool shiftX = false) {
         GameObject unityObj = new GameObject(Path.GetFileName(path));
-        Sm sm = new Sm(gamePath, path);
+
+        string debug = GameDirectory.GetPath(path);
+        Debug.Log(debug);
+        Sm sm = new Sm(GameDirectory.GetPath(path));
         Material[] materials = new Material[sm.materials.Length];
         for (int i = 0; i < sm.materials.Length; i++) {
-            materials[i] = ImportMaterial(gamePath, sm.materials[i]);
+            materials[i] = ImportMaterial(sm.materials[i]);
         }
-        Smd smd = new Smd(gamePath, sm.smd);
+        Smd smd = new Smd(GameDirectory.GetPath(sm.smd));
         Mesh mesh = ImportMesh(smd.model.meshes[0], Path.GetFileName(path), true, sm.materialCounts);
 
         //SkinnedMeshRenderer renderer = unityObj.AddComponent<SkinnedMeshRenderer>();
@@ -722,6 +824,15 @@ public class Importer : MonoBehaviour {
 
         Mesh mesh = new Mesh();
         mesh.vertices = verts;
+
+        if (poeMesh.vcols != null) {
+            var vcols = new Color32[poeMesh.vertCount];
+            for (int i = 0; i < vcols.Length; i++) {
+                vcols[i] = new Color32(poeMesh.vcols[i * 4], poeMesh.vcols[i * 4 + 1], poeMesh.vcols[i * 4 + 2], poeMesh.vcols[i * 4 + 3]);
+            }
+            mesh.SetColors(vcols);
+        }
+
         mesh.uv = uvs;
         if (verts.Length > 65535) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
         mesh.triangles = tris;

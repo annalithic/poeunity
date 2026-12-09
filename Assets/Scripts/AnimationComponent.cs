@@ -48,6 +48,9 @@ public class AnimationComponent : MonoBehaviour
     List<Vector3> bakeVerts;
     float uMin; float uMax; float vMin; float vMax;
 
+    public string animationName;
+    public string astPath;
+
     List<Texture2DVideoFrame> frames;
 
     Dictionary<Transform, List<Vector3>> attatchedMeshes;
@@ -55,6 +58,7 @@ public class AnimationComponent : MonoBehaviour
     int crf;
 
     public void SetData(AstAnimation animation, string screenName = null, int renderSize = 512, int screenSize = 128, int crf = 32) {
+        animationName = animation.name;
         this.renderer = gameObject.GetComponent<SkinnedMeshRenderer>();
         this.crf = crf;
         maxTime = animation.tracks[0].positionKeys[animation.tracks[0].positionKeys.Length - 1][0];
